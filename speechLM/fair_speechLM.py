@@ -28,10 +28,10 @@ from transformers import GenerationConfig
 
 transformers.logging.set_verbosity_error()
 
-from evaluations import fair_eval as fe
-from speechLM_utils.data_collator import DATASET_PROMPT_MAP, PROMPT_CLEAN, PROMPT_FORMAL, PROMPT_VERBATIM
-from speechLM_utils.model import get_max_step, get_model
-from speechLM_utils.utils import init, init_gpu
+import fair_eval as fe
+from data_collator import DATASET_PROMPT_MAP, PROMPT_CLEAN, PROMPT_FORMAL, PROMPT_VERBATIM
+from model import get_max_step, get_model
+from utils import init_gpu
 
 # Parameters that were trained (bridge + LoRA) and therefore must come from the checkpoint.
 TRAINED_PARAM_MARKERS = ("lora_", "adapter.", "input_downsampler", "injection_downsampler",

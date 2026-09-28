@@ -48,18 +48,18 @@ set_environment()
 import numpy as np
 import torch
 import torchaudio.functional as AF
+from pathlib import Path
 
 import fair_eval as fe
 from fair_speechLM import (DualFusionTranscriber, load_trained_weights, resolve_checkpoint, use_training_position_ids)
 from model import get_model
 from utils import init_gpu
 from parser import Parser
-
+folder = os.path.join('')
 # ------------------------------------------------------------------ default model
-DEFAULT_CHECKPOINT_DIR = '/home/jovyan/tts-data-efs/csiargka/cache/checkpoints/dual_fusion_checkpoints/greekasr-0/whisper-large-v3_Llama-Krikri-8B-Instruct/[\'common_voice\', \'fleurs\', \'hparl\', \'tedx\', \'logotypographia\', \'stoma\']@Sep10_13-36'
+DEFAULT_CHECKPOINT_DIR = '/home/c.siargkas/cache/checkpoints/dual_fusion_checkpoints/hu-asr-medium-3-0/whisper-large-v3_Racka-4B/[\'common_voice\', \'fleurs\', \'speech_massive\', \'voxpopuli\', \'yodas\', \'dataocean_asr_657\', \'dataocean_asr_659\', \'datatang_asr_1\', \'datatang_asr_2\']@Aug31_12-08'
 DEFAULT_DECODING = "legacy"
-DEFAULT_STYLE = "clean"
-STYLE_ALIASES = {"clean": "formal"}  # clean = normalized transcription prompt (PROMPT_FORMAL)
+DEFAULT_STYLE = "off"
 SPEECH_ENCODER_ID = "openai/whisper-large-v3"
 LANGUAGE_MODEL_ID = "elte-nlp/Racka-4B"
 
@@ -118,10 +118,7 @@ class DualFusionASR:
         model.eval()
         use_training_position_ids(model)
 
-        style = STYLE_ALIASES.get(style, style)
         trained_with_tags = getattr(model, "prompt_verbatim", False)
-        if style == "auto":
-            style = "verbatim" if trained_with_tags else "off"
         if style not in ("verbatim", "formal", "off"):
             raise ValueError("style must be 'clean', 'formal', 'verbatim', 'auto' or 'off'")
         if style != "off" and not trained_with_tags:
