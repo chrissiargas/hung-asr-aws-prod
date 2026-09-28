@@ -2,32 +2,27 @@ import contextlib
 import sys
 from os.path import dirname, abspath
 
-from mcp.cli.cli import dev
-from pyarrow import duration
-
 sys.path.insert(0, dirname(dirname(abspath(__file__))))
 import warnings
 
 warnings.filterwarnings("ignore")
 
-from speechLM_utils.environment import set_environment
+from environment import set_environment
 
 set_environment()
 
 import numpy
-import torch
-import torch.nn as nn
 from torchmetrics.text import CharErrorRate, WordErrorRate
 from transformers import (AutoModelForCausalLM, AutoTokenizer, WhisperProcessor,
                           BitsAndBytesConfig, AutoModel, AutoProcessor, AutoConfig, WhisperForConditionalGeneration)
 from transformers import WhisperModel
 
 from peft import get_peft_model, LoraConfig, TaskType, prepare_model_for_kbit_training
-from config.parser import Parser
+from parser import Parser
 import gc
-from speechLM_utils.continuous_fusion_utils import CrossAttention, InjectionLayer
+from continuous_fusion_utils import CrossAttention, InjectionLayer
 import torchaudio.transforms as T
-from speechLM_utils.downsamplers import get_downsampler, CIFireAdapter
+from downsamplers import get_downsampler, CIFireAdapter
 from typing import Optional
 from transformers.modeling_outputs import ModelOutput
 from dataclasses import dataclass
@@ -37,8 +32,7 @@ stopping_criteria = None
 cer = CharErrorRate()
 wer = WordErrorRate()
 access_token = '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'
-from speechLM_utils.data_collator import NUM_CLASSES, BLANK_IDX
-import torch.nn.functional as F
+from data_collator import NUM_CLASSES, BLANK_IDX
 
 
 def apply_text_dropout(batch_labels, batch_label_masks, tokenizer, dropout_prob=0.1, device=None):
@@ -88,7 +82,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from transformers import LogitsProcessorList, RepetitionPenaltyLogitsProcessor
+from transformers import RepetitionPenaltyLogitsProcessor
 
 
 class SafeRepetitionPenaltyLogitsProcessor(RepetitionPenaltyLogitsProcessor):
@@ -486,8 +480,7 @@ class DualFusionModel(nn.Module):
 
         for name, param in self.named_parameters():
             is_lora = "lora" in name
-            is_down = (
-                    "input_downsampler" in name or "injection_downsampler" in name or 'injection_downsamplers' in name)
+            is_down = ("input_downsampler" in name or "injection_downsampler" in name or 'injection_downsamplers' in name)
             is_cross_attn = "cross_attention_layer" in name
             is_layer_weights = "layer_static" in name or "layer_dynamic" in name
             is_adapter = "adapter" in name
@@ -714,8 +707,7 @@ class DualFusionModel(nn.Module):
                 {"role": "user", "content": "AudioContentPlaceholder"}
             ]
 
-        full_prompt = self.language_tokenizer.apply_chat_template(msg_pre_audio, tokenize=False,
-                                                                  add_generation_prompt=True)
+        full_prompt = self.language_tokenizer.apply_chat_template(msg_pre_audio, tokenize=False, add_generation_prompt=True)
         self.prompt_part1, prompt_part2 = full_prompt.split("AudioContentPlaceholder")
         self.prompt_part2 = self.prompt_instruction + prompt_part2
 
@@ -956,7 +948,7 @@ class DualFusionModel(nn.Module):
 
         if self.training and self.blank_training:
             audios, labels, label_masks = apply_audio_dropout(audios, labels, label_masks, self.language_tokenizer,
-                                                              dropout_prob=self.audio_dropout)
+                                                              dropout_prob = self.audio_dropout)
 
         if self.training and self.spec_augment:
             audios = self.freq_masking(audios)
@@ -964,7 +956,7 @@ class DualFusionModel(nn.Module):
 
         if self.training and self.text_perturbation:
             noisy_label_ids = apply_text_dropout(labels, label_masks, self.language_tokenizer,
-                                                 dropout_prob=self.text_dropout, device=self.device)
+                                                 dropout_prob = self.text_dropout, device = self.device)
         else:
             noisy_label_ids = None
 
@@ -1002,8 +994,7 @@ class DualFusionModel(nn.Module):
                                                             down_embeddings,
                                                             down_masks)
 
-        for injection_audio, injection_mask, injection_layer in zip(injection_audios, injection_masks,
-                                                                    self.injection_layers):
+        for injection_audio, injection_mask, injection_layer in zip(injection_audios, injection_masks, self.injection_layers):
             injection_layer.injection_audio = injection_audio
             injection_layer.injection_audio_mask = injection_mask
             injection_layer.prompt_audio = proj_embeddings
@@ -1031,10 +1022,8 @@ class DualFusionModel(nn.Module):
                 aux_cif_loss = nn.functional.l1_loss(predicted_lengths, target_lengths)
 
             aux_ctc_loss = aux_ctc_loss if self.ctc else torch.tensor(0.0, device=outputs.loss.device)
-            norm_audio_loss = aux_audio_loss if self.audio_forecasting else torch.tensor(0.0,
-                                                                                         device=outputs.loss.device)
-            aux_duration_loss = aux_duration_loss if self.predict_duration else torch.tensor(0.0,
-                                                                                             device=outputs.loss.device)
+            norm_audio_loss = aux_audio_loss if self.audio_forecasting else torch.tensor(0.0, device=outputs.loss.device)
+            aux_duration_loss = aux_duration_loss if self.predict_duration else torch.tensor(0.0, device=outputs.loss.device)
             aux_cif_loss = aux_cif_loss if with_CIF else torch.tensor(0.0, device=outputs.loss.device)
 
             total_loss = (outputs.loss +
@@ -1044,12 +1033,12 @@ class DualFusionModel(nn.Module):
                           (aux_cif_loss * self.cif_weight))
 
             out = DualFusionOutput(
-                loss=total_loss,
-                logits=outputs.logits,
-                loss_lm=outputs.loss.detach(),
-                loss_ctc=aux_ctc_loss.detach(),
-                loss_audio=norm_audio_loss.detach(),
-                loss_duration=aux_duration_loss.detach()
+                loss = total_loss,
+                logits = outputs.logits,
+                loss_lm = outputs.loss.detach(),
+                loss_ctc = aux_ctc_loss.detach(),
+                loss_audio = norm_audio_loss.detach(),
+                loss_duration = aux_duration_loss.detach()
             )
 
             return out
@@ -1136,8 +1125,7 @@ class DualFusionModel(nn.Module):
                     encoder_outputs, audio_embeddings, batch_masks, down_embeddings, down_masks
                 )
 
-            for injection_audio, injection_mask, injection_layer in zip(injection_audios, injection_masks,
-                                                                        self.injection_layers):
+            for injection_audio, injection_mask, injection_layer in zip(injection_audios, injection_masks, self.injection_layers):
                 injection_layer.injection_audio = injection_audio
                 injection_layer.injection_audio_mask = injection_mask
                 injection_layer.prompt_audio = proj_embeddings
@@ -1200,120 +1188,3 @@ class DualFusionModel(nn.Module):
     @property
     def config(self):
         return self.language_model.config
-
-
-def main():
-    from transformers import GenerationConfig
-
-    # This shows the absolute defaults defined by Hugging Face
-    default_config = GenerationConfig()
-    print(f"Library default max_new_tokens: {default_config.max_new_tokens}")
-    print(f"Library default max_length: {default_config.max_length}")
-
-    print("Initializing DualFusionModel for token verification...")
-
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    dtype = torch.bfloat16 if torch.cuda.is_available() else torch.float32
-
-    model = DualFusionModel(
-        speech_encoder_model_id="openai/whisper-large-v3",
-        language_model_id="elte-nlp/Racka-4B",
-        blank_training=False,
-        audio_dropout=0.1,
-        text_perturbation=True,
-        text_dropout=0.1,
-        spec_augment=True,
-        include_adapter=True,
-        input_downsample='reshape',
-        static_projector=False,
-        downsample_K=5,
-        hidden_dim=2048,
-        static_injection=False,
-        injection_layers=[15, 25, 35],
-        pyramid_layers=False,
-        gated=False,
-        downsample_L=5,
-        injection_downsample='conv1d',
-        downsamplers='injection_common',
-        causal_fusion=False,
-        positional_info=False,
-        layer_wise_fusion=False,
-        layer_weights_static=False,
-        predict_duration=False,
-        duration_resolution=0.1,
-        max_duration=30.0,
-        ctc=False,
-        audio_forecasting=False,
-        ctc_weight=0.4,
-        duration_weight=0.4,
-        audio_weight=0.4,
-        lng_lora=True,
-        acoustic_lora=False,
-        lora_params=["q_proj", "k_proj", "v_proj", "o_proj"],
-        prompt_persona="none",
-        prompt_instruction="Kizárólag a hanganyag szöveges átiratát add vissza. Semmilyen más karaktert, fejlécet vagy jelet ne használj.\n\nÁtirat:",
-        prompt_verbatim=True,
-        dtype=dtype,
-        bit4=True,  # Ensure bitsandbytes is installed if running locally
-        attn_implementation="sdpa",
-        device=device,
-        exp=0
-    )
-
-    tokenizer = model.language_tokenizer
-
-    print("\n" + "=" * 50)
-    print(" TOKENIZER VERIFICATION ")
-    print("=" * 50)
-    print(f"Language Model: elte-nlp/Racka-4B")
-    print("-" * 50)
-    print(f"EOS Token:  {tokenizer.eos_token} \t| ID: {tokenizer.eos_token_id}")
-    print(f"PAD Token:  {tokenizer.pad_token} \t| ID: {tokenizer.pad_token_id}")
-
-    bos_token = getattr(tokenizer, "bos_token", "Not Defined")
-    bos_token_id = getattr(tokenizer, "bos_token_id", "Not Defined")
-    print(f"BOS Token:  {bos_token} \t| ID: {bos_token_id}")
-    print("=" * 50 + "\n")
-
-    # If that shows 'Not set', check the generation config object directly:
-    print(f"DEBUG: Generation config max tokens")
-    print(model.language_model.generation_config)
-
-    # --- SETUP SIMULATION ---
-    vocab_size = 151645
-    eos_token_id = 151643
-    word_token_id = 1050  # Let's pretend this is the token for the word "demokrácia"
-
-    # Simulate that the model has already generated both the word and the EOS token in the past
-    input_ids = torch.tensor([[word_token_id, eos_token_id, word_token_id]])
-
-    # Simulate the raw output logits from the LLM (before any penalties)
-    # We set all logits to exactly 10.0 so the math is easy to see.
-    raw_scores = torch.ones(1, vocab_size) * 10.0
-
-    print(f"--- RAW UNPENALIZED SCORES ---")
-    print(f"Word Token Score: {raw_scores[0, word_token_id]:.4f}")
-    print(f"EOS Token Score:  {raw_scores[0, eos_token_id]:.4f}\n")
-
-    # --- TEST 1: STANDARD HUGGING FACE PENALTY ---
-    # With a penalty of 1.2, scores > 0 are divided by 1.2 (10.0 / 1.2 = 8.333)
-    standard_processor = RepetitionPenaltyLogitsProcessor(penalty=1.2)
-
-    # Note: processors modify tensors in place, so we clone raw_scores
-    standard_penalized_scores = standard_processor(input_ids, raw_scores.clone())
-
-    print(f"--- STANDARD PROCESSOR (penalty=1.2) ---")
-    print(f"Word Token Score: {standard_penalized_scores[0, word_token_id]:.4f} (Penalized!)")
-    print(f"EOS Token Score:  {standard_penalized_scores[0, eos_token_id]:.4f} (Penalized! Model avoids stopping.)\n")
-
-    # --- TEST 2: SAFE PROCESSOR ---
-    safe_processor = SafeRepetitionPenaltyLogitsProcessor(penalty=1.2, skip_token_ids=[eos_token_id])
-    safe_penalized_scores = safe_processor(input_ids, raw_scores.clone())
-
-    print(f"--- SAFE PROCESSOR (penalty=1.2, skip=[{eos_token_id}]) ---")
-    print(f"Word Token Score: {safe_penalized_scores[0, word_token_id]:.4f} (Penalized! Stops looping words.)")
-    print(f"EOS Token Score:  {safe_penalized_scores[0, eos_token_id]:.4f} (PROTECTED! Model can stop safely.)\n")
-
-
-if __name__ == "__main__":
-    main()

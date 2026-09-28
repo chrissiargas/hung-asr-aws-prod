@@ -1,8 +1,7 @@
-from dataclasses import dataclass, field
-from typing import Optional, Dict, Sequence
+from dataclasses import dataclass
+from typing import Dict, Sequence
 import torch
-from diffusers.pipelines.audioldm2.modeling_audioldm2 import add_special_tokens
-from transformers import WhisperProcessor, AutoTokenizer, WhisperTokenizer
+from transformers import WhisperProcessor, AutoTokenizer
 
 HU_CHARS = "aábcdeéfghiíjklmnoóöőpqrstuúüűvwxyz"
 EN_CHARS = "abcdefghijklmnopqrstuvwxyz"

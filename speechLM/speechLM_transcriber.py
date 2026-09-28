@@ -28,7 +28,7 @@ Everything (weight loading, position-id fix, decoding presets, style tags) is th
 fair_speechLM.py, so transcripts match the evaluation runs. Differences a user should know about:
   * audio longer than 30 s is cut into <=30 s chunks at quiet points and the texts are joined;
   * the model has no word timestamps, so "words" is always [] and "score" is always 0.0;
-  * the model is Greek-only; `language` is only echoed back.
+  * the model is Hungarian-only; `language` is only echoed back.
 """
 import json
 import os
@@ -61,7 +61,7 @@ DEFAULT_DECODING = "legacy"
 DEFAULT_STYLE = "clean"
 STYLE_ALIASES = {"clean": "formal"}  # clean = normalized transcription prompt (PROMPT_FORMAL)
 SPEECH_ENCODER_ID = "openai/whisper-large-v3"
-LANGUAGE_MODEL_ID = "ilsp/Llama-Krikri-8B-Instruct"
+LANGUAGE_MODEL_ID = "elte-nlp/Racka-4B"
 
 MODEL_SR = fe.SAMPLING_RATE  # 16 kHz, what Whisper's feature extractor expects
 CHUNK_S = fe.MAX_AUDIO_S     # the encoder sees at most 30 s at once
@@ -140,8 +140,8 @@ class DualFusionASR:
         return wave
 
     def transcribe(self, audio, batch_size=4, timestamps=True, language="el", sample_rate=None):
-        if language != "el":
-            warnings.warn(f"the model only transcribes Greek; language='{language}' is ignored")
+        if language != "hu":
+            warnings.warn(f"the model only transcribes Hungarian; language='{language}' is ignored")
         if timestamps:
             warnings.warn("the model does not produce word timestamps; 'words' will be empty")
 
@@ -207,7 +207,7 @@ def load_references(manifest_path):
     return lookup
 
 
-def score_against_manifest(results, manifest_path):
+def score_against_manifest(results, manifest_path, verbalize=True):
     """Add "reference" and per-file "wer" to every result found in the manifest and return the
     corpus-level metrics (same normalization and numbers as fair_eval), or None if nothing matched."""
     lookup = load_references(manifest_path)
@@ -228,9 +228,9 @@ def score_against_manifest(results, manifest_path):
     if not matched:
         return None
 
-    for row, (sub, dele, ins, n_ref) in zip(matched, fe.utterance_table(records)["n_wer"]):
+    for row, (sub, dele, ins, n_ref) in zip(matched, fe.utterance_table(records, verbalize)["n_wer"]):
         row["wer"] = round(float(sub + dele + ins) / n_ref, 4) if n_ref else None
-    return fe.score_records(records)
+    return fe.score_records(records, verbalize)
 
 if __name__ == "__main__":
     import argparse
@@ -244,6 +244,8 @@ if __name__ == "__main__":
     p.add_argument("--checkpoint_dir", default=DEFAULT_CHECKPOINT_DIR)
     p.add_argument("--decoding", default=DEFAULT_DECODING, choices=fe.presets_for("dual_fusion"))
     p.add_argument("--style", default=DEFAULT_STYLE, choices=["clean", "formal", "verbatim", "auto", "off"])
+    p.add_argument("--verbalize_numbers", default="on", choices=["on", "off"],
+                   help="score with digits spelled out in Hungarian (on = training convention)")
     p.add_argument("--sample_rate", type=int, default=16000, choices=[16000, 24000])
     p.add_argument("--batch_size", type=int, default=4)
     a = p.parse_args()

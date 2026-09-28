@@ -1,13 +1,12 @@
 data_args:
-  tmpdir: "tmp"
-  hf_cache: "/home/jovyan/asr-shared/csiargka/cache/huggingface"
-  dataset_path: "/home/jovyan/asr-shared/csiargka/cache/datasets"
+  tmpdir: "~/tmp"
+  hf_cache: "~/tts-data-efs/csiargka/cache/huggingface"
+  dataset_path: "~/tts-data-efs/csiargka/cache/datasets"
   language: 'hungarian'
   sampling_rate: 16000
   other_to_train: True
 
 main_args:
-  #'common_voice', 'fleurs', 'massive', 'voxpopuli', 'yodas', 'dataocean_asr_657', 'dataocean_asr_659', 'datatang_asr_1', 'datatang_asr_2'
   datasets:
     - common_voice
     - fleurs
@@ -20,14 +19,15 @@ main_args:
     - datatang_asr_2
   split_type: 'default'
   splitting: false
-  results_path: "/home/jovyan/asr-shared/csiargka/cache/results"
-  checkpoint_path: "/home/jovyan/asr-shared/csiargka/cache/checkpoints"
+  results_path: "~/tts-data-efs/csiargka/cache/results"
+  checkpoint_path: "~/tts-data-efs/csiargka/cache/checkpoints"
 
 dual_fuse_args:
-  checkpoint_path: "/home/jovyan/asr-shared/csiargka/cache/checkpoints"
+  checkpoint_path: "~/tts-data-efs/csiargka/cache/checkpoints"
+   ## Data Configurations
    ## Data Configurations
   interleave_temperature: 1.2
-  normalize: 'default'
+  normalize: default
   micro_data: False
   micro_size: 100
   randomize: True
@@ -48,7 +48,7 @@ dual_fuse_args:
   static_injection_layers: False
   downsample_L: 3
   injection_downsample: 'conv1d'
-  injection_layers: [25]
+  injection_layers: [15, 25, 35]
   pyramid_layers: False
   downsamplers: 'injection_common' # common, injection_common, different
   causal_fusion: False
@@ -153,44 +153,3 @@ eval_args:
       'use_cache': True,
     }
   }
-
-#slam_args:
-#  seed: 0
-#  num_train_epochs: 50
-#  training_args: {
-#    'train_on_source': False,
-#    'report_to': 'tensorboard',
-#    'optim': 'adamw_torch',
-#    'per_device_train_batch_size': 4,
-#    'gradient_accumulation_steps': 4,
-#    'max_steps': 40000,
-#    'weight_decay': 0.0,
-#    'learning_rate': 1e-4,
-#    'warmup_ratio': 0.1,
-#    'lr_scheduler_type': 'linear',
-#    'remove_unused_columns': False,
-#    'max_grad_norm': 0.3,
-#    'gradient_checkpointing': True,
-#    'logging_steps': 10,
-#    'group_by_length': True,
-#    'save_strategy': 'epoch',
-#    'save_steps': 250,
-#    'save_total_limit': 40,
-#    'generation_args': {
-#        'max_new_tokens': 32,
-#        'min_new_tokens': None,
-#        'do_sample': False,
-#        'num_beams': 1,
-#        'num_beam_groups': 1,
-#        'penalty_alpha': None,
-#        'use_cache': True,
-#        'temperature': 1.0,
-#        'top_k': 50,
-#        'top_p': 1.0,
-#        'typical_p': 1.0,
-#        'repetition_penalty': 1.0,
-#        'length_penalty': 1.0,
-#        'no_repeat_ngram_size': 0,
-#        'diversity_penalty': 0.0
-#      }
-#  }

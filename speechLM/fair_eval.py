@@ -1,5 +1,4 @@
 
-import argparse
 import hashlib
 import json
 import math
@@ -7,9 +6,9 @@ import os
 import re
 import sys
 import time
-import unicodedata
 from importlib.metadata import version as package_version
 from os.path import abspath, dirname
+import unicodedata
 
 sys.path.insert(0, dirname(dirname(abspath(__file__))))
 try:  # keep the project's cache/env conventions; must run before any Hugging Face import
@@ -531,43 +530,3 @@ def compare_runs(dir_a, dir_b, n_boot=2000, seed=0, verbalize=None):
     cap_b = sum(bool(r.get("hit_cap")) for r in records_b)
     print(f"\nOutputs that hit the token cap: A={cap_a}, B={cap_b} (should be 0 in the controlled comparison)")
 
-
-# ============================================================================ CLI
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    sub = parser.add_subparsers(dest="command", required=True)
-
-    build = sub.add_parser("build-manifest", help="freeze the test set shared by all systems")
-    build.add_argument("--exp", type=int, required=True)
-    build.add_argument("--datasets", nargs="+", required=True)
-    build.add_argument("--split", default="test")
-    build.add_argument("--out", required=True)
-    build.add_argument("--skip_train_overlap", action="store_true")
-
-    score = sub.add_parser("score", help="re-score a finished run with the current normalizer")
-    score.add_argument("run_dir")
-
-    compare = sub.add_parser("compare", help="paired bootstrap between two runs on the same manifest")
-    compare.add_argument("run_a")
-    compare.add_argument("run_b")
-    compare.add_argument("--n_boot", type=int, default=2000)
-    compare.add_argument("--seed", type=int, default=0)
-    compare.add_argument("--verbalize", default="run", choices=["run", "on", "off"],
-                         help="run = each run's own setting; on/off = score both runs the same way")
-
-    args = parser.parse_args()
-    if args.command == "build-manifest":
-        meta = build_manifest(args.exp, args.datasets, args.split, args.out, not args.skip_train_overlap)
-        print(json.dumps({k: v for k, v in meta.items() if not k.endswith("_ids")}, indent=2, ensure_ascii=False))
-    elif args.command == "score":
-        config, records = load_run(args.run_dir)
-        metrics = score_records(records, run_verbalizes(config))
-        _write_json(os.path.join(args.run_dir, "metrics.json"), metrics)
-        print_metrics(f"{config['system']} [{config['decoding']['preset']}]", metrics)
-    else:
-        forced = {"run": None, "on": True, "off": False}[args.verbalize]
-        compare_runs(args.run_a, args.run_b, args.n_boot, args.seed, forced)
-
-
-if __name__ == "__main__":
-    main()
