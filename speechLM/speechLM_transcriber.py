@@ -57,7 +57,7 @@ from utils import init_gpu
 from parser import Parser
 folder = os.path.join('')
 # ------------------------------------------------------------------ default model
-DEFAULT_CHECKPOINT_DIR = '/home/c.siargkas/cache/checkpoints/dual_fusion_checkpoints/hu-asr-medium-3-0/whisper-large-v3_Racka-4B/[\'common_voice\', \'fleurs\', \'speech_massive\', \'voxpopuli\', \'yodas\', \'dataocean_asr_657\', \'dataocean_asr_659\', \'datatang_asr_1\', \'datatang_asr_2\']@Aug31_12-08'
+DEFAULT_CHECKPOINT_DIR = '/data-sinno/c.siargkas/checkpoints/dual_fusion_checkpoints/hu-asr-medium-3-0/whisper-large-v3_Racka-4B/[\'common_voice\', \'fleurs\', \'speech_massive\', \'voxpopuli\', \'yodas\', \'dataocean_asr_657\', \'dataocean_asr_659\', \'datatang_asr_1\', \'datatang_asr_2\']@Aug31_12-08'
 DEFAULT_DECODING = "legacy"
 DEFAULT_STYLE = "off"
 SPEECH_ENCODER_ID = "openai/whisper-large-v3"
