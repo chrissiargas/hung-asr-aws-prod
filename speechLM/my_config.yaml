@@ -1,7 +1,7 @@
 data_args:
   tmpdir: "/tmp"
-  hf_cache: "home/c.siargkas/cache/huggingface"
-  dataset_path: "home/c.siargkas/cache/datasets"
+  hf_cache: "/data-sinno/huggingface"
+  dataset_path: "/data-sinno/c.siargkas/datasets"
   language: 'hungarian'
   sampling_rate: 16000
   other_to_train: True
@@ -19,11 +19,11 @@ main_args:
     - datatang_asr_2
   split_type: 'default'
   splitting: false
-  results_path: "home/c.siargkas/cache/results"
-  checkpoint_path: "home/c.siargkas/cache/checkpoints"
+  results_path: "/data-sinno/c.siargkas/results"
+  checkpoint_path: "/data-sinno/c.siargkas/checkpoints"
 
 dual_fuse_args:
-  checkpoint_path: "home/c.siargkas/cache/checkpoints"
+  checkpoint_path: "/data-sinno/c.siargkas/checkpoints"
    ## Data Configurations
    ## Data Configurations
   interleave_temperature: 1.2
