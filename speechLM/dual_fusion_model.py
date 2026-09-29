@@ -1,14 +1,10 @@
 import contextlib
 import sys
 from os.path import dirname, abspath
-
 sys.path.insert(0, dirname(dirname(abspath(__file__))))
 import warnings
-
 warnings.filterwarnings("ignore")
-
 from environment import set_environment
-
 set_environment()
 
 import numpy
@@ -26,12 +22,13 @@ from downsamplers import get_downsampler, CIFireAdapter
 from typing import Optional
 from transformers.modeling_outputs import ModelOutput
 from dataclasses import dataclass
+import os
 
 val_num_beams = 2
 stopping_criteria = None
 cer = CharErrorRate()
 wer = WordErrorRate()
-access_token = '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'
+access_token = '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'
 from data_collator import NUM_CLASSES, BLANK_IDX
 
 
