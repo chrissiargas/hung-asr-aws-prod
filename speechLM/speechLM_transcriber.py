@@ -247,16 +247,13 @@ def list_audio(path):
     return sorted(found)
 
 
-def fmt_time(seconds):
-    seconds = int(seconds)
-    return f"{seconds // 3600}h{seconds % 3600 // 60:02d}m" if seconds >= 3600 else f"{seconds // 60}m{seconds % 60:02d}s"
-
-
 if __name__ == "__main__":
     import argparse
     import shutil
     import time
     from datetime import timedelta
+
+    from tqdm import tqdm
 
     from sample_asr_input import load_audio_as_numpy
 
@@ -271,6 +268,9 @@ if __name__ == "__main__":
                    help="score with digits spelled out in Hungarian (on = training convention)")
     p.add_argument("--sample_rate", type=int, default=16000, choices=[16000, 24000])
     p.add_argument("--batch_size", type=int, default=4)
+    p.add_argument("--n_samples", type=int, default=None, help="keep only N files of the folder (default: all)")
+    p.add_argument("--random", action="store_true", help="with --n_samples: a random N files instead of the first N")
+    p.add_argument("--seed", type=int, default=0, help="seed for --random (same files on every GPU and every rerun)")
     a = p.parse_args()
 
     rank, world, _ = fe.dist_info()  # (0, 1, 0) under plain python; set by torchrun otherwise
@@ -285,8 +285,19 @@ if __name__ == "__main__":
         p.error(f"no audio files ({', '.join(sorted(__import__('sample_asr_input').AUDIO_EXTENSIONS))}) under {path}")
     if world > 1 and not a.out:
         p.error("--out is required when running on several GPUs")
+    n_found = len(all_paths)
+    if a.n_samples is not None:
+        if a.n_samples < 1:
+            p.error("--n_samples must be at least 1")
+        if a.random:  # seeded, so every GPU picks the same files; kept in sorted order afterwards
+            import random
+            all_paths = sorted(random.Random(a.seed).sample(all_paths, min(a.n_samples, n_found)))
+        else:
+            all_paths = all_paths[:a.n_samples]
     my_paths = all_paths[rank::world]
-    print(f"[GPU {rank}] {len(all_paths)} audio files found, {len(my_paths)} for this GPU", file=sys.stderr, flush=True)
+    kept = f", keeping {len(all_paths)} ({'random, seed ' + str(a.seed) if a.random else 'first'})" \
+        if a.n_samples is not None else ""
+    print(f"[GPU {rank}] {n_found} audio files found{kept}, {len(my_paths)} for this GPU", file=sys.stderr, flush=True)
 
     shard_dir = f"{a.out}.shards"
     if world > 1:
@@ -306,6 +317,9 @@ if __name__ == "__main__":
     if my_paths:
         asr = DualFusionASR(a.checkpoint_dir, decoding=a.decoding, style=a.style, sample_rate=a.sample_rate)
         t0, audio_s, capped = time.time(), 0.0, 0
+        # One bar per GPU (position=rank keeps them on separate lines); ETA and speed come from tqdm.
+        bar = tqdm(total=len(my_paths), desc=f"GPU {rank}", unit="file", position=rank,
+                   dynamic_ncols=True, smoothing=0.1, file=sys.stderr)
         for start in range(0, len(my_paths), a.batch_size):
             batch_paths = my_paths[start:start + a.batch_size]
             waves = [load_audio_as_numpy(f, sample_rate=a.sample_rate) for f in batch_paths]
@@ -319,11 +333,10 @@ if __name__ == "__main__":
                 if out_file:
                     out_file.write(json.dumps(results[-1], ensure_ascii=False) + "\n")
                     out_file.flush()
-            done, elapsed = len(results), time.time() - t0
-            eta = elapsed / done * (len(my_paths) - done)
-            print(f"[GPU {rank}] {done}/{len(my_paths)} files | {audio_s / 3600:.2f} h audio in {fmt_time(elapsed)} "
-                  f"(x{audio_s / max(elapsed, 1e-6):.1f} real time) | ETA {fmt_time(eta)} | hit token cap: {capped}",
-                  file=sys.stderr, flush=True)
+            bar.update(len(batch_paths))
+            bar.set_postfix(audio=f"{audio_s / 3600:.2f}h", speed=f"x{audio_s / max(time.time() - t0, 1e-6):.1f}RT",
+                            capped=capped)
+        bar.close()
     if out_file:
         out_file.close()
 
