@@ -55,7 +55,6 @@ from fair_speechLM import (DualFusionTranscriber, load_trained_weights, resolve_
 from model import get_model
 from utils import init_gpu
 from parser import Parser
-folder = os.path.join('')
 # ------------------------------------------------------------------ default model
 DEFAULT_CHECKPOINT_DIR = '/data-sinno/c.siargkas/checkpoints/dual_fusion_checkpoints/hu-asr-medium-3-0/whisper-large-v3_Racka-4B/[\'common_voice\', \'fleurs\', \'speech_massive\', \'voxpopuli\', \'yodas\', \'dataocean_asr_657\', \'dataocean_asr_659\', \'datatang_asr_1\', \'datatang_asr_2\']@Aug31_12-08'
 DEFAULT_DECODING = "legacy"
@@ -119,8 +118,10 @@ class DualFusionASR:
         use_training_position_ids(model)
 
         trained_with_tags = getattr(model, "prompt_verbatim", False)
-        if style not in ("verbatim", "formal", "off"):
-            raise ValueError("style must be 'clean', 'formal', 'verbatim', 'auto' or 'off'")
+        if style not in ("auto", "clean", "verbatim", "formal", "off"):
+            raise ValueError("style must be 'auto', 'clean', 'verbatim', 'formal' or 'off'")
+        if style == "auto":  # unknown audio has no corpus -> the collator's default tag (clean)
+            style = "clean" if trained_with_tags else "off"
         if style != "off" and not trained_with_tags:
             raise ValueError("this checkpoint was trained without style tags; use style='off'")
 
@@ -136,7 +137,7 @@ class DualFusionASR:
             wave = AF.resample(torch.from_numpy(wave), sr, MODEL_SR).numpy()
         return wave
 
-    def transcribe(self, audio, batch_size=4, timestamps=True, language="el", sample_rate=None):
+    def transcribe(self, audio, batch_size=4, timestamps=True, language="hu", sample_rate=None):
         if language != "hu":
             warnings.warn(f"the model only transcribes Hungarian; language='{language}' is ignored")
         if timestamps:
@@ -229,65 +230,124 @@ def score_against_manifest(results, manifest_path, verbalize=True):
         row["wer"] = round(float(sub + dele + ins) / n_ref, 4) if n_ref else None
     return fe.score_records(records, verbalize)
 
+def warn(message):
+    """warnings.warn() shows nothing here: dual_fusion_model.py silences all warnings on import."""
+    print(f"WARNING: {message}", file=sys.stderr, flush=True)
+
+
+def list_audio(path):
+    """One file, or every audio file under a folder (subfolders included), in sorted order."""
+    from sample_asr_input import AUDIO_EXTENSIONS
+
+    if os.path.isfile(path):
+        return [path]
+    found = []
+    for root, _, names in os.walk(path):
+        found += [os.path.join(root, n) for n in names if os.path.splitext(n)[1].lower() in AUDIO_EXTENSIONS]
+    return sorted(found)
+
+
+def fmt_time(seconds):
+    seconds = int(seconds)
+    return f"{seconds // 3600}h{seconds % 3600 // 60:02d}m" if seconds >= 3600 else f"{seconds // 60}m{seconds % 60:02d}s"
+
+
 if __name__ == "__main__":
     import argparse
+    import shutil
     import time
-    from sample_asr_input import iter_audio_batches, load_audio_as_numpy
+    from datetime import timedelta
+
+    from sample_asr_input import load_audio_as_numpy
 
     p = argparse.ArgumentParser()
-    p.add_argument("path", help="one audio file or a folder of audio files")
-    p.add_argument("--out", default=None, help="optional .jsonl file for the results")
+    p.add_argument("path", help="one audio file or a folder of audio files (subfolders included)")
+    p.add_argument("--out", default=None, help=".jsonl file for the results (required with several GPUs)")
     p.add_argument("--manifest", default=None, help="optional .jsonl with reference texts; enables scoring")
     p.add_argument("--checkpoint_dir", default=DEFAULT_CHECKPOINT_DIR)
     p.add_argument("--decoding", default=DEFAULT_DECODING, choices=fe.presets_for("dual_fusion"))
-    p.add_argument("--style", default=DEFAULT_STYLE, choices=["clean", "formal", "verbatim", "auto", "off"])
+    p.add_argument("--style", default=DEFAULT_STYLE, choices=["auto", "clean", "verbatim", "formal", "off"])
     p.add_argument("--verbalize_numbers", default="on", choices=["on", "off"],
                    help="score with digits spelled out in Hungarian (on = training convention)")
     p.add_argument("--sample_rate", type=int, default=16000, choices=[16000, 24000])
     p.add_argument("--batch_size", type=int, default=4)
     a = p.parse_args()
 
-    rank, world, _ = fe.dist_info()
-    asr = DualFusionASR(a.checkpoint_dir, decoding=a.decoding, style=a.style, sample_rate=a.sample_rate)
+    rank, world, _ = fe.dist_info()  # (0, 1, 0) under plain python; set by torchrun otherwise
 
-    if os.path.isdir(a.path):
-        all_batches = list(iter_audio_batches(a.path, sample_rate=a.sample_rate, batch_size=a.batch_size))
-    else:
-        all_batches = [([a.path], [load_audio_as_numpy(a.path, sample_rate=a.sample_rate)])]
+    # List the files first (fast, and before the slow model loading) and split the *paths* between
+    # GPUs, so every GPU reads only its own audio, one batch at a time.
+    path = os.path.expanduser(a.path)
+    if not os.path.exists(path):
+        p.error(f"{path} does not exist")
+    all_paths = list_audio(path)
+    if not all_paths:
+        p.error(f"no audio files ({', '.join(sorted(__import__('sample_asr_input').AUDIO_EXTENSIONS))}) under {path}")
+    if world > 1 and not a.out:
+        p.error("--out is required when running on several GPUs")
+    my_paths = all_paths[rank::world]
+    print(f"[GPU {rank}] {len(all_paths)} audio files found, {len(my_paths)} for this GPU", file=sys.stderr, flush=True)
 
-    # Shard batches across GPUs
-    my_batches = all_batches[rank::world]
-
-    results = []
-    for paths, waves in my_batches:
-        out = asr.transcribe(waves, batch_size=a.batch_size, timestamps=False)
-        for path, seg in zip(paths, out["segments"]):
-            results.append({"audio_path": str(path), "text": seg["text"], "score": seg["score"],
-                            "words": seg["words"], "language": out["language"],
-                            "duration": round(seg["end"], 3), "hit_cap": seg.get("hit_cap", False)})
-
-    # If running on >1 GPU, gather shards on rank 0
+    shard_dir = f"{a.out}.shards"
     if world > 1:
-        shard_base = a.out or "tmp_transcribe"
-        shard_file = f"{shard_base}.rank{rank}.jsonl"
-        done_file = f"{shard_base}.rank{rank}.done"
-        fe._write_jsonl(shard_file, results)
-        fe._write_json(done_file, {"n": len(results)})
+        import torch.distributed as dist
+
+        # CPU-only process group for two barriers; long timeout because GPUs can finish hours apart.
+        dist.init_process_group("gloo", timeout=timedelta(hours=72))
+        if rank == 0:  # leftovers of a crashed earlier run
+            shutil.rmtree(shard_dir, ignore_errors=True)
+            os.makedirs(shard_dir)
+        dist.barrier()
+
+    # Results are written as they are produced, so a crash does not lose finished files.
+    write_to = os.path.join(shard_dir, f"rank{rank}.jsonl") if world > 1 else a.out
+    out_file = open(write_to, "w", encoding="utf-8") if write_to else None
+    results = []
+    if my_paths:
+        asr = DualFusionASR(a.checkpoint_dir, decoding=a.decoding, style=a.style, sample_rate=a.sample_rate)
+        t0, audio_s, capped = time.time(), 0.0, 0
+        for start in range(0, len(my_paths), a.batch_size):
+            batch_paths = my_paths[start:start + a.batch_size]
+            waves = [load_audio_as_numpy(f, sample_rate=a.sample_rate) for f in batch_paths]
+            out = asr.transcribe(waves, batch_size=a.batch_size, timestamps=False)
+            for f, seg in zip(batch_paths, out["segments"]):
+                results.append({"audio_path": f, "text": seg["text"], "score": seg["score"],
+                                "words": seg["words"], "language": out["language"],
+                                "duration": round(seg["end"], 3), "hit_cap": seg.get("hit_cap", False)})
+                audio_s += seg["end"]
+                capped += bool(seg.get("hit_cap"))
+                if out_file:
+                    out_file.write(json.dumps(results[-1], ensure_ascii=False) + "\n")
+                    out_file.flush()
+            done, elapsed = len(results), time.time() - t0
+            eta = elapsed / done * (len(my_paths) - done)
+            print(f"[GPU {rank}] {done}/{len(my_paths)} files | {audio_s / 3600:.2f} h audio in {fmt_time(elapsed)} "
+                  f"(x{audio_s / max(elapsed, 1e-6):.1f} real time) | ETA {fmt_time(eta)} | hit token cap: {capped}",
+                  file=sys.stderr, flush=True)
+    if out_file:
+        out_file.close()
+
+    if world > 1:
+        dist.barrier()  # every GPU has finished and closed its shard
+        if rank == 0:
+            by_path = {}
+            for r in range(world):
+                for row in fe._read_jsonl(os.path.join(shard_dir, f"rank{r}.jsonl")):
+                    by_path[row["audio_path"]] = row
+            missing = [f for f in all_paths if f not in by_path]
+            if missing:
+                raise RuntimeError(f"{len(missing)} files have no result after merging, e.g. {missing[:3]}")
+            results = [by_path[f] for f in all_paths]
+            shutil.rmtree(shard_dir)
+        dist.destroy_process_group()
         if rank != 0:
             sys.exit(0)
-        for r in range(world):
-            while not os.path.exists(f"{shard_base}.rank{r}.done"):
-                time.sleep(1)
-        results = [rec for r in range(world) for rec in fe._read_jsonl(f"{shard_base}.rank{r}.jsonl")]
-        results.sort(key=lambda x: x["audio_path"])
-        for r in range(world):
-            os.remove(f"{shard_base}.rank{r}.jsonl")
-            os.remove(f"{shard_base}.rank{r}.done")
 
-    metrics = score_against_manifest(results, a.manifest) if a.manifest else None
+    metrics = score_against_manifest(results, os.path.expanduser(a.manifest), a.verbalize_numbers == "on") \
+        if a.manifest else None
 
     lines = [json.dumps(r, ensure_ascii=False) for r in results]
-    if a.out:
+    if a.out:  # the full, ordered file (with "reference"/"wer" when scored)
         with open(a.out, "w", encoding="utf-8") as f:
             f.write("\n".join(lines) + "\n")
         print(f"wrote {len(lines)} results to {a.out}")
@@ -295,7 +355,7 @@ if __name__ == "__main__":
         print("\n".join(lines))
 
     if metrics is not None:
-        fe.print_metrics(f"scored against {a.manifest}", metrics)
+        fe.print_metrics(f"scored against {a.manifest} (numbers verbalized: {a.verbalize_numbers})", metrics)
         if a.out:
             metrics_file = os.path.splitext(a.out)[0] + ".metrics.json"
             with open(metrics_file, "w", encoding="utf-8") as f:
